@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Crosshair,
+  MousePointerClick,
   Play,
   RotateCcw,
   Save,
@@ -15,6 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import briefingImageUrl from './assets/images/aegis_station_briefing_1797535434323.jpg';
 import { FpsEngine } from './game/fpsEngine';
 import { STORY_LEVELS } from './game/levels';
 import { BADGE_DEFINITIONS } from './game/badges';
@@ -51,7 +53,7 @@ const INITIAL_HUD: GameHudState = {
   statusMessage: null,
 };
 
-const BRIEFING_IMAGE_URL = '/src/assets/images/aegis_station_briefing_1797535434323.jpg';
+const BRIEFING_IMAGE_URL = briefingImageUrl;
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -617,46 +619,66 @@ export default function App() {
             </div>
           </div>
 
-          {/* Top-Right Score & Menu Actions */}
-          <div className="pointer-events-auto fixed top-4 right-4 flex items-center gap-2 rounded-lg border border-slate-800 bg-[#0b0f18]/92 px-3 py-2">
-            <div className="px-2 text-right">
-              <div className="text-[11px] text-slate-400">Skor</div>
-              <div className="font-mono text-sm font-semibold text-amber-400 tabular-nums">
-                {hud.score.toLocaleString('tr-TR')}
+          {/* Top-Right Score, Menu Actions & Mouse Activation Guide */}
+          <div className="pointer-events-auto fixed top-4 right-4 flex flex-col items-end gap-2">
+            <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-[#0b0f18]/92 px-3 py-2">
+              <div className="px-2 text-right">
+                <div className="text-[11px] text-slate-400">Skor</div>
+                <div className="font-mono text-sm font-semibold text-amber-400 tabular-nums">
+                  {hud.score.toLocaleString('tr-TR')}
+                </div>
               </div>
+              <div className="h-7 w-px bg-slate-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  engineRef.current?.setPaused(true);
+                  setShowLeaderboard(true);
+                }}
+                aria-label="Liderlik Tablosu"
+                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-slate-800 hover:text-amber-400"
+              >
+                <Trophy className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  engineRef.current?.setPaused(true);
+                  setShowBadges(true);
+                }}
+                aria-label="Başarı Rozetleri"
+                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-slate-800 hover:text-cyan-400"
+              >
+                <Award className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  engineRef.current?.setActive(false);
+                  setScreen('menu');
+                }}
+                className="rounded-md border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800"
+              >
+                Menü
+              </button>
             </div>
-            <div className="h-7 w-px bg-slate-800" />
+
+            {/* Mouse Activation Guide */}
             <button
               type="button"
-              onClick={() => {
-                engineRef.current?.setPaused(true);
-                setShowLeaderboard(true);
-              }}
-              aria-label="Liderlik Tablosu"
-              className="flex h-9 w-9 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-slate-800 hover:text-amber-400"
+              onClick={() => engineRef.current?.requestPointerLock()}
+              className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors ${
+                hud.pointerLocked
+                  ? 'border-emerald-500/40 bg-[#0b0f18]/92 text-emerald-300'
+                  : 'border-amber-500/50 bg-[#141925]/95 text-amber-200 hover:bg-amber-500 hover:text-slate-950'
+              }`}
             >
-              <Trophy className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                engineRef.current?.setPaused(true);
-                setShowBadges(true);
-              }}
-              aria-label="Başarı Rozetleri"
-              className="flex h-9 w-9 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-slate-800 hover:text-cyan-400"
-            >
-              <Award className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                engineRef.current?.setActive(false);
-                setScreen('menu');
-              }}
-              className="rounded-md border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800"
-            >
-              Menü
+              <MousePointerClick className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {hud.pointerLocked
+                  ? 'Fare aktif · Çıkmak için ESC tuşuna bas'
+                  : 'Fareyi aktif etmek için ekrana tıkla · Çıkış: ESC'}
+              </span>
             </button>
           </div>
 

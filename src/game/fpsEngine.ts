@@ -10,6 +10,15 @@ interface BoxCollider {
   maxZ: number;
 }
 
+interface CoverNode {
+  x: number;
+  z: number;
+  radius: number;
+  height: number;
+}
+
+type DroneAiState = 'flank' | 'cover' | 'peek';
+
 interface DroneActor {
   id: number;
   group: THREE.Group;
@@ -21,6 +30,13 @@ interface DroneActor {
   homePos: THREE.Vector3;
   orbitRadius: number;
   orbitAngle: number;
+  preferredDist: number;
+  strafeDir: 1 | -1;
+  aiState: DroneAiState;
+  stateTimer: number;
+  coverCooldown: number;
+  coverTarget: THREE.Vector3;
+  peekTarget: THREE.Vector3;
   speed: number;
   attackCooldown: number;
   hitFlash: number;
@@ -222,6 +238,8 @@ export class FpsEngine {
   private levelIndex = 0;
 
   private colliders: BoxCollider[] = [];
+  private coverNodes: CoverNode[] = [];
+  private coverMeshes: THREE.Object3D[] = [];
   private drones: DroneActor[] = [];
   private terminals: TerminalActor[] = [];
   private beams: LaserBeam[] = [];
@@ -706,6 +724,14 @@ export class FpsEngine {
       crateGroup.add(base, cap);
       crateGroup.position.set(cx, 0, cz);
       this.levelGroup.add(crateGroup);
+      this.coverMeshes.push(base, cap);
+
+      this.coverNodes.push({
+        x: cx,
+        z: cz,
+        radius: Math.max(w, d) * 0.65,
+        height: h,
+      });
 
       this.colliders.push({
         minX: cx - w / 2 - 0.55,
@@ -735,6 +761,14 @@ export class FpsEngine {
     centerPillar.position.set(0, 0, 0.5);
     this.levelGroup.add(centerPillar);
     this.coreCrystal = crystal;
+    this.coverMeshes.push(ped, crystal);
+
+    this.coverNodes.push({
+      x: 0,
+      z: 0.5,
+      radius: 1.75,
+      height: 2.3,
+    });
 
     this.colliders.push({
       minX: -1.9,
@@ -808,7 +842,7 @@ export class FpsEngine {
       });
     });
 
-    // Spawn Patrol Drones
+    // Spawn Tactical Patrol Drones
     for (let i = 0; i < level.droneCount; i++) {
       const built = this.createDroneMesh(level.accentHex);
       const angle = (i / level.droneCount) * Math.PI * 2;
@@ -829,6 +863,13 @@ export class FpsEngine {
         homePos,
         orbitRadius: 2.2 + (i % 3) * 0.85,
         orbitAngle: angle,
+        preferredDist: 7.0 + (i % 3) * 2.1,
+        strafeDir: i % 2 === 0 ? 1 : -1,
+        aiState: 'flank',
+        stateTimer: 3.0 + i * 0.8,
+        coverCooldown: 0.8,
+        coverTarget: homePos.clone(),
+        peekTarget: homePos.clone(),
         speed: level.droneSpeed,
         attackCooldown: 1.6 + i * 0.55,
         hitFlash: 0,
@@ -860,6 +901,8 @@ export class FpsEngine {
       });
     }
     this.colliders = [];
+    this.coverNodes = [];
+    this.coverMeshes = [];
     this.drones = [];
     this.terminals = [];
     this.beams = [];
@@ -981,7 +1024,8 @@ export class FpsEngine {
     this.raycaster.far = 55;
 
     const aliveHitMeshes = this.drones.filter((d) => d.alive).map((d) => d.hitMesh);
-    const hits = this.raycaster.intersectObjects(aliveHitMeshes, false);
+    const rayTargets: THREE.Object3D[] = [...aliveHitMeshes, ...this.coverMeshes];
+    const hits = this.raycaster.intersectObjects(rayTargets, false);
 
     // Laser tracer start slightly offset from gun muzzle
     const startPos = _rayOrigin
@@ -989,12 +1033,14 @@ export class FpsEngine {
       .addScaledVector(_rayDir, 0.7)
       .add(new THREE.Vector3(0, -0.14, 0));
     let endPos = _rayOrigin.clone().addScaledVector(_rayDir, 32);
+    let hitDroneId: number | null = null;
 
     if (hits.length > 0) {
       const hitObj = hits[0].object;
       endPos = hits[0].point.clone();
       const drone = this.drones.find((d) => d.hitMesh === hitObj && d.alive);
       if (drone) {
+        hitDroneId = drone.id;
         this.shotsHit++;
         drone.hp -= 30;
         drone.hitFlash = 0.14;
@@ -1012,14 +1058,102 @@ export class FpsEngine {
         } else {
           soundEngine.playHit();
         }
+      } else {
+        // Shot hit physical cover crate / pillar
+        this.spawnSparks(endPos, 0xf59e0b, 4);
       }
     }
 
+    this.alertDronesOfGunfire(hitDroneId);
     this.spawnLaserBeam(startPos, endPos, 0x22d3ee);
     if (this.ammo === 0) {
       this.startReload();
     }
     this.emitHud();
+  }
+
+  private pickCoverPosition(drone: DroneActor): { cover: THREE.Vector3; peek: THREE.Vector3 } | null {
+    if (this.coverNodes.length === 0) return null;
+    const px = this.camera.position.x;
+    const pz = this.camera.position.z;
+
+    let bestNode: CoverNode | null = null;
+    let bestScore = Infinity;
+
+    for (const node of this.coverNodes) {
+      const distToDrone = Math.hypot(node.x - drone.group.position.x, node.z - drone.group.position.z);
+      const distToPlayer = Math.hypot(node.x - px, node.z - pz);
+      if (distToPlayer < 2.2) continue;
+      // Prefer nearby cover that isn't directly on top of the player
+      const score = distToDrone + (distToPlayer < 4.5 ? 5 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        bestNode = node;
+      }
+    }
+
+    if (!bestNode) return null;
+
+    // Place drone on the exact far side of the obstacle opposite the player
+    let awayX = bestNode.x - px;
+    let awayZ = bestNode.z - pz;
+    const awayLen = Math.hypot(awayX, awayZ) || 1;
+    awayX /= awayLen;
+    awayZ /= awayLen;
+
+    const coverOffset = bestNode.radius + 0.95;
+    const cx = THREE.MathUtils.clamp(bestNode.x + awayX * coverOffset, -this.halfW + 1.2, this.halfW - 1.2);
+    const cz = THREE.MathUtils.clamp(bestNode.z + awayZ * coverOffset, -this.halfL + 1.6, this.halfL - 1.6);
+    const cy = Math.min(1.32, bestNode.height * 0.85);
+
+    // Lateral peek point beside the obstacle edge
+    const side = drone.strafeDir;
+    const perpX = -awayZ * side;
+    const perpZ = awayX * side;
+    const peekOffset = bestNode.radius + 1.55;
+    const peekX = THREE.MathUtils.clamp(bestNode.x + perpX * peekOffset, -this.halfW + 1.2, this.halfW - 1.2);
+    const peekZ = THREE.MathUtils.clamp(bestNode.z + perpZ * peekOffset, -this.halfL + 1.6, this.halfL - 1.6);
+
+    return {
+      cover: new THREE.Vector3(cx, cy, cz),
+      peek: new THREE.Vector3(peekX, 2.25, peekZ),
+    };
+  }
+
+  private alertDronesOfGunfire(hitDroneId: number | null): void {
+    this.camera.getWorldDirection(_rayDir);
+    let tookCoverAny = false;
+
+    for (const drone of this.drones) {
+      if (!drone.alive) continue;
+      const isDirectHit = drone.id === hitDroneId;
+
+      if (!isDirectHit && (drone.aiState === 'cover' || drone.coverCooldown > 0)) {
+        continue;
+      }
+
+      _toPlayer.subVectors(drone.group.position, this.camera.position);
+      const dist = _toPlayer.length();
+      if (dist > 0.001) _toPlayer.divideScalar(dist);
+      const inAimCone = _toPlayer.dot(_rayDir) > 0.72 && dist < 18;
+
+      if (isDirectHit || inAimCone) {
+        const plan = this.pickCoverPosition(drone);
+        if (plan) {
+          drone.strafeDir = Math.random() < 0.5 ? 1 : -1;
+          drone.coverTarget.copy(plan.cover);
+          drone.peekTarget.copy(plan.peek);
+          drone.aiState = 'cover';
+          drone.stateTimer = 1.65 + Math.random() * 1.1;
+          drone.coverCooldown = 3.8 + Math.random() * 1.8;
+          tookCoverAny = true;
+        }
+      }
+    }
+
+    if (tookCoverAny && hitDroneId !== null) {
+      this.showStatus('Dron ateş altında siper aldı! Konum değiştir veya çıkmasını bekle.');
+    }
   }
 
   private startReload(): void {
@@ -1224,49 +1358,120 @@ export class FpsEngine {
       return;
     }
 
-    // Update Drones AI & combat
+    // Update Drones Tactical AI (Smart Player-Centered Flank, Cover & Peek)
     for (const drone of this.drones) {
       if (!drone.alive) continue;
-      drone.orbitAngle += dt * (0.65 + drone.speed * 0.14);
-      drone.rotorRing.rotation.z += dt * 4.5;
 
-      const targetX = drone.homePos.x + Math.cos(drone.orbitAngle) * drone.orbitRadius;
-      const targetZ = drone.homePos.z + Math.sin(drone.orbitAngle) * drone.orbitRadius;
-      const targetY = drone.homePos.y + Math.sin(drone.orbitAngle * 2) * 0.28;
+      drone.rotorRing.rotation.z += dt * (drone.aiState === 'cover' ? 7.5 : 4.5);
+      if (drone.coverCooldown > 0) drone.coverCooldown = Math.max(0, drone.coverCooldown - dt);
+      drone.stateTimer -= dt;
 
-      drone.group.position.x = THREE.MathUtils.damp(drone.group.position.x, targetX, 3.2, dt);
-      drone.group.position.y = THREE.MathUtils.damp(drone.group.position.y, targetY, 3.2, dt);
-      drone.group.position.z = THREE.MathUtils.damp(drone.group.position.z, targetZ, 3.2, dt);
+      let targetX = drone.group.position.x;
+      let targetY = 2.25;
+      let targetZ = drone.group.position.z;
+      let moveResponsiveness = 3.2;
+
+      if (drone.aiState === 'cover') {
+        targetX = drone.coverTarget.x;
+        targetY = drone.coverTarget.y;
+        targetZ = drone.coverTarget.z;
+        moveResponsiveness = 5.6;
+
+        if (drone.stateTimer <= 0) {
+          drone.aiState = 'peek';
+          drone.stateTimer = 1.45;
+          drone.attackCooldown = Math.min(drone.attackCooldown, 0.35);
+        }
+      } else if (drone.aiState === 'peek') {
+        targetX = drone.peekTarget.x;
+        targetY = drone.peekTarget.y;
+        targetZ = drone.peekTarget.z;
+        moveResponsiveness = 4.6;
+
+        if (drone.stateTimer <= 0) {
+          drone.aiState = 'flank';
+          drone.stateTimer = 3.4 + Math.random() * 2.2;
+          // Sync orbit angle to current position relative to player for smooth transition
+          drone.orbitAngle = Math.atan2(
+            drone.group.position.z - this.camera.position.z,
+            drone.group.position.x - this.camera.position.x,
+          );
+        }
+      } else {
+        // Smart tactical patrol / flanking around the player's live position
+        if (drone.stateTimer <= 0) {
+          drone.strafeDir = drone.strafeDir === 1 ? -1 : 1;
+          drone.stateTimer = 3.2 + Math.random() * 2.8;
+        }
+
+        drone.orbitAngle += dt * drone.strafeDir * (0.52 + drone.speed * 0.13);
+        const desiredX = this.camera.position.x + Math.cos(drone.orbitAngle) * drone.preferredDist;
+        const desiredZ = this.camera.position.z + Math.sin(drone.orbitAngle) * drone.preferredDist;
+
+        // Soft separation from other drones so they spread out and surround the player
+        let sepX = 0;
+        let sepZ = 0;
+        for (const other of this.drones) {
+          if (!other.alive || other.id === drone.id) continue;
+          const dx = drone.group.position.x - other.group.position.x;
+          const dz = drone.group.position.z - other.group.position.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.01 && d < 3.4) {
+            const push = (3.4 - d) * 0.85;
+            sepX += (dx / d) * push;
+            sepZ += (dz / d) * push;
+          }
+        }
+
+        const resolved = this.resolveCollisions(desiredX + sepX, desiredZ + sepZ);
+        targetX = resolved.x;
+        targetZ = resolved.z;
+        targetY = 2.15 + Math.sin(this.elapsedSec * 2.4 + drone.id) * 0.34;
+        moveResponsiveness = 2.8 + drone.speed * 0.25;
+      }
+
+      drone.group.position.x = THREE.MathUtils.damp(drone.group.position.x, targetX, moveResponsiveness, dt);
+      drone.group.position.y = THREE.MathUtils.damp(drone.group.position.y, targetY, moveResponsiveness, dt);
+      drone.group.position.z = THREE.MathUtils.damp(drone.group.position.z, targetZ, moveResponsiveness, dt);
       drone.group.lookAt(this.camera.position.x, drone.group.position.y, this.camera.position.z);
 
+      const eyeMat = drone.eyeMesh.material as THREE.MeshStandardMaterial;
       if (drone.hitFlash > 0) {
         drone.hitFlash -= dt;
-        (drone.eyeMesh.material as THREE.MeshStandardMaterial).emissive.setHex(
-          drone.hitFlash > 0 ? 0xffffff : 0xef4444,
-        );
+        eyeMat.emissive.setHex(0xffffff);
+      } else {
+        // Amber visor while diving into cover, crimson while flanking/peeking
+        eyeMat.emissive.setHex(drone.aiState === 'cover' ? 0xf59e0b : 0xef4444);
       }
 
       drone.attackCooldown -= dt;
-      if (drone.attackCooldown <= 0) {
-        drone.attackCooldown = 2.4 + Math.random() * 1.4;
+      if (drone.aiState !== 'cover' && drone.attackCooldown <= 0) {
+        drone.attackCooldown = drone.aiState === 'peek' ? 1.5 : 2.2 + Math.random() * 1.3;
         _toPlayer.subVectors(this.camera.position, drone.group.position);
         const dist = _toPlayer.length();
         if (dist < 22) {
-          this.spawnLaserBeam(
-            drone.group.position.clone(),
-            this.camera.position.clone().add(new THREE.Vector3(0, -0.25, 0)),
-            0xef4444,
-          );
-          // Slight evasion forgiveness while moving
-          const hitChance = isMoving ? 0.42 : 0.72;
-          if (Math.random() < hitChance) {
-            this.health = Math.max(0, this.health - 9);
-            this.damageFlashTimer = 0.22;
-            soundEngine.playDamage();
-            if (this.health <= 0) {
-              this.setPaused(true);
-              this.callbacks.onPlayerDefeated();
-              return;
+          // Verify line of sight isn't blocked by cover crates
+          _rayDir.copy(_toPlayer).divideScalar(dist || 1);
+          this.raycaster.set(drone.group.position, _rayDir);
+          this.raycaster.far = dist - 0.4;
+          const blocked = this.raycaster.intersectObjects(this.coverMeshes, false).length > 0;
+
+          if (!blocked) {
+            this.spawnLaserBeam(
+              drone.group.position.clone(),
+              this.camera.position.clone().add(new THREE.Vector3(0, -0.25, 0)),
+              0xef4444,
+            );
+            const hitChance = isMoving ? 0.38 : 0.68;
+            if (Math.random() < hitChance) {
+              this.health = Math.max(0, this.health - 9);
+              this.damageFlashTimer = 0.22;
+              soundEngine.playDamage();
+              if (this.health <= 0) {
+                this.setPaused(true);
+                this.callbacks.onPlayerDefeated();
+                return;
+              }
             }
           }
         }
