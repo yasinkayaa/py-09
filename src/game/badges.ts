@@ -1,0 +1,60 @@
+import type { BadgeDefinition } from '../types/game';
+
+export const BADGE_DEFINITIONS: BadgeDefinition[] = [
+  {
+    id: 'first_input',
+    title: 'İlk Sinyal',
+    description: 'Bölüm 1 içindeki input() görevlerini çözerek hava kilidini aç.',
+    topic: 'input()',
+    icon: 'terminal',
+    accent: '#06b6d4',
+  },
+  {
+    id: 'branch_master',
+    title: 'Karar Mimarı',
+    description: 'Bölüm 2 içindeki if, elif ve else güvenlik bulmacalarını tamamla.',
+    topic: 'if / elif / else',
+    icon: 'git-branch',
+    accent: '#f59e0b',
+  },
+  {
+    id: 'loop_forge',
+    title: 'Döngü Ustası',
+    description: 'Bölüm 3 reaktör odasındaki for döngüsü görevlerini hatasız bitir.',
+    topic: 'for döngüsü',
+    icon: 'repeat',
+    accent: '#10b981',
+  },
+  {
+    id: 'while_breaker',
+    title: 'Sonsuzluk Kırıcı',
+    description: 'Bölüm 4 HİDRA çekirdeğindeki while döngüsü kilidini kır.',
+    topic: 'while döngüsü',
+    icon: 'infinity',
+    accent: '#f43f5e',
+  },
+  {
+    id: 'sharpshooter',
+    title: 'Keskin Nişancı',
+    description: 'Bir oyunda en az %75 isabet oranıyla 10 veya daha fazla dron etkisiz hale getir.',
+    topic: 'Nişancılık',
+    icon: 'crosshair',
+    accent: '#fb923c',
+  },
+  {
+    id: 'zero_hint',
+    title: 'Saf Kodlayıcı',
+    description: 'Hiç ipucu kullanmadan bir bölümü tamamen kendi Python kodunla geç.',
+    topic: 'Bağımsız Çözüm',
+    icon: 'sparkles',
+    accent: '#38bdf8',
+  },
+  {
+    id: 'aegis_savior',
+    title: 'Aegis-9 Kurtarıcısı',
+    description: 'Tüm 4 hikaye bölümünü ve 8 pratik Python görevini tamamla.',
+    topic: 'Final',
+    icon: 'shield',
+    accent: '#eab308',
+  },
+];

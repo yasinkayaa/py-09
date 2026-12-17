@@ -1,0 +1,6 @@
+{
+  "name": "PY-09: Çekirdek Operasyonu",
+  "description": "Tarayıcıda çalışan, hikayeli ve Python programlama öğreten (input, if/elif/else, for, while) 3D FPS oyunu. Supabase, GitHub, liderlik tablosu ve başarı rozetleri içerir.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
