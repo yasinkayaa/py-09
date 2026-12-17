@@ -39,13 +39,11 @@ const DATA_FILE = path.join(DATA_DIR, 'py09-store.json');
 function getSupabaseConfig(): {
   url: string;
   anonKey: string;
-  serviceRoleKey: string;
 } | null {
-  const url = (process.env['SUPABASE_URL'] || '').trim();
-  const anonKey = (process.env['SUPABASE_ANON_KEY'] || '').trim();
-  const serviceRoleKey = (process.env['SUPABASE_SERVICE_ROLE_KEY'] || '').trim();
+  const url = (process.env['VITE_SUPABASE_URL'] || process.env['SUPABASE_URL'] || '').trim();
+  const anonKey = (process.env['VITE_SUPABASE_ANON_KEY'] || process.env['SUPABASE_ANON_KEY'] || '').trim();
   if (!url || !anonKey) return null;
-  return { url, anonKey, serviceRoleKey };
+  return { url, anonKey };
 }
 
 function getSupabasePublicClient(): SupabaseClient | null {
@@ -59,11 +57,6 @@ function getSupabasePublicClient(): SupabaseClient | null {
 function getSupabaseWriteClient(userJwt?: string): SupabaseClient | null {
   const cfg = getSupabaseConfig();
   if (!cfg) return null;
-  if (cfg.serviceRoleKey) {
-    return createClient(cfg.url, cfg.serviceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-  }
   return createClient(cfg.url, cfg.anonKey, {
     auth: { autoRefreshToken: false, persistSession: false },
     global: userJwt ? { headers: { Authorization: `Bearer ${userJwt}` } } : undefined,
