@@ -8,7 +8,6 @@ import {
   MousePointerClick,
   Play,
   RotateCcw,
-  Save,
   Shield,
   Terminal,
   Trophy,
@@ -70,7 +69,6 @@ export default function App() {
   // Campaign cumulative progress
   const [totalDronesDefeated, setTotalDronesDefeated] = useState(0);
   const [allSolvedTaskIds, setAllSolvedTaskIds] = useState<string[]>([]);
-  const [completedLevelsCount, setCompletedLevelsCount] = useState(0);
   const [sessionBadges, setSessionBadges] = useState<string[]>([]);
   const [newBadgeToast, setNewBadgeToast] = useState<string | null>(null);
 
@@ -165,7 +163,7 @@ export default function App() {
           unlockedBadges: badgesList,
         });
         setUser(updated);
-        setScoreSavedMsg('Skor ve başarı rozetleri hesabına kaydedildi.');
+        setScoreSavedMsg('Skor ve başarı rozetleri otomatik olarak kaydedildi.');
       } catch (err) {
         setScoreSavedMsg(err instanceof Error ? err.message : 'Skor kaydedilemedi.');
       } finally {
@@ -188,7 +186,6 @@ export default function App() {
         setTotalDronesDefeated(nextTotalDrones);
 
         const nextCompleted = Math.max(stats.levelIndex + 1, 1);
-        setCompletedLevelsCount((prev) => Math.max(prev, nextCompleted));
 
         const earned: string[] = [];
         if (stats.levelIndex === 0) earned.push('first_input');
@@ -257,7 +254,6 @@ export default function App() {
     if (freshCampaign) {
       setTotalDronesDefeated(0);
       setAllSolvedTaskIds([]);
-      setCompletedLevelsCount(0);
     }
     engineRef.current?.loadLevel(
       targetLevel,
@@ -293,25 +289,6 @@ export default function App() {
     setAllSolvedTaskIds((prev) => (prev.includes(taskId) ? prev : [...prev, taskId]));
   };
 
-  const handleManualSaveScore = async () => {
-    if (!user) {
-      setShowAuth(true);
-      return;
-    }
-    const snap = engineRef.current?.getStatsSnapshot();
-    const score = snap?.score ?? hud.score;
-    await persistProgress(
-      score,
-      Math.max(completedLevelsCount, screen === 'victory' ? 4 : levelIndex + 1),
-      allSolvedTaskIds.length,
-      totalDronesDefeated,
-      snap?.shotsFired ?? hud.shotsFired,
-      snap?.shotsHit ?? hud.shotsHit,
-      snap?.elapsedSec ?? hud.elapsedSec,
-      allUnlockedBadges,
-    );
-  };
-
   const handleToggleMute = () => {
     const next = !muted;
     setMuted(next);
@@ -322,6 +299,24 @@ export default function App() {
     setUser(nextUser);
     if (nextUser) {
       setSessionBadges((prev) => Array.from(new Set([...prev, ...nextUser.unlockedBadges])));
+    } else {
+      // Kullanıcı çıkış yaptığında liderlik tablosunu kapat ve tarayıcıdaki tüm oyun ilerlemesini temizle
+      setShowLeaderboard(false);
+      setShowBadges(false);
+      setActiveTerminalIndex(null);
+      setLevelIndex(0);
+      setHud(INITIAL_HUD);
+      setTotalDronesDefeated(0);
+      setAllSolvedTaskIds([]);
+      setSessionBadges([]);
+      setScoreSavedMsg(null);
+      setNewBadgeToast(null);
+      totalDronesRef.current = 0;
+      allSolvedRef.current = [];
+      sessionBadgesRef.current = [];
+      engineRef.current?.loadLevel(STORY_LEVELS[0], 0, 0, true);
+      engineRef.current?.setActive(false);
+      setScreen('menu');
     }
   };
 
@@ -353,13 +348,15 @@ export default function App() {
               >
                 Bölümler
               </a>
-              <button
-                type="button"
-                onClick={() => setShowLeaderboard(true)}
-                className="whitespace-nowrap shrink-0 transition-colors hover:text-amber-400"
-              >
-                Liderlik Tablosu
-              </button>
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => setShowLeaderboard(true)}
+                  className="whitespace-nowrap shrink-0 transition-colors hover:text-amber-400"
+                >
+                  Liderlik Tablosu
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowBadges(true)}
@@ -446,14 +443,16 @@ export default function App() {
                     <span>{user ? `Hesap: ${user.username}` : 'Giriş Yap / Kayıt Ol'}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowLeaderboard(true)}
-                    className="flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101622]/90 px-5 py-3 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-800"
-                  >
-                    <Trophy className="h-4 w-4 text-amber-400" />
-                    <span>Liderlik Tablosu</span>
-                  </button>
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => setShowLeaderboard(true)}
+                      className="flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101622]/90 px-5 py-3 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-800"
+                    >
+                      <Trophy className="h-4 w-4 text-amber-400" />
+                      <span>Liderlik Tablosu</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </section>
@@ -629,17 +628,19 @@ export default function App() {
                 </div>
               </div>
               <div className="h-7 w-px bg-slate-800" />
-              <button
-                type="button"
-                onClick={() => {
-                  engineRef.current?.setPaused(true);
-                  setShowLeaderboard(true);
-                }}
-                aria-label="Liderlik Tablosu"
-                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-slate-800 hover:text-amber-400"
-              >
-                <Trophy className="h-4 w-4" />
-              </button>
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    engineRef.current?.setPaused(true);
+                    setShowLeaderboard(true);
+                  }}
+                  aria-label="Liderlik Tablosu"
+                  className="flex h-9 w-9 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-slate-800 hover:text-amber-400"
+                >
+                  <Trophy className="h-4 w-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -872,36 +873,36 @@ export default function App() {
               </div>
             </div>
 
-            {scoreSavedMsg && (
+            {savingScore && (
+              <p className="mt-4 rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-3.5 py-2.5 text-xs text-cyan-200">
+                Bölüm skoru otomatik olarak kaydediliyor...
+              </p>
+            )}
+
+            {!savingScore && scoreSavedMsg && (
               <p className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-200">
                 {scoreSavedMsg}
               </p>
             )}
 
+            {!user && (
+              <p className="mt-4 rounded-lg border border-slate-700 bg-[#0a0e17] px-3.5 py-2.5 text-xs text-slate-400">
+                Bölüm skorlarının otomatik kaydedilmesi ve liderlik tablosunu görmek için hesabına
+                giriş yap.
+              </p>
+            )}
+
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleManualSaveScore}
-                  disabled={savingScore}
-                  className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 disabled:opacity-60"
-                >
-                  <Save className="h-3.5 w-3.5 text-cyan-400" />
-                  <span>
-                    {savingScore
-                      ? 'Kaydediliyor...'
-                      : user
-                        ? 'Skoru Kaydet'
-                        : 'Giriş Yap ve Kaydet'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowLeaderboard(true)}
-                  className="rounded-lg border border-slate-700 px-4 py-2.5 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
-                >
-                  Liderlik Tablosu
-                </button>
+                {user && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLeaderboard(true)}
+                    className="rounded-lg border border-slate-700 px-4 py-2.5 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+                  >
+                    Liderlik Tablosu
+                  </button>
+                )}
               </div>
 
               {screen === 'level_complete' ? (
@@ -993,10 +994,10 @@ export default function App() {
         />
       )}
 
-      {/* Leaderboard Modal */}
-      {showLeaderboard && (
+      {/* Leaderboard Modal (Only visible for signed-in users) */}
+      {showLeaderboard && user && (
         <LeaderboardModal
-          currentUserId={user?.id}
+          currentUserId={user.id}
           onClose={() => {
             setShowLeaderboard(false);
             if (screen === 'playing' && activeTerminalIndex === null) {

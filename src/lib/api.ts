@@ -299,16 +299,20 @@ export async function logoutUser(): Promise<void> {
   const sb = getSupabaseClient();
   if (sb) {
     await sb.auth.signOut();
-    return;
+  } else {
+    await tryApiFetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildHeaders(false),
+    });
   }
-
-  await tryApiFetch('/api/auth/logout', {
-    method: 'POST',
-    credentials: 'include',
-    headers: buildHeaders(false),
-  });
   setAuthToken(null);
-  localStorage.removeItem(LS_SESSION_UID_KEY);
+  try {
+    localStorage.removeItem(LS_SESSION_UID_KEY);
+    sessionStorage.clear();
+  } catch {
+    // Ignore storage access errors
+  }
 }
 
 export async function submitGameScore(payload: {
@@ -440,6 +444,11 @@ export async function fetchLeaderboard(
 ): Promise<LeaderboardEntry[]> {
   const sb = getSupabaseClient();
   if (sb) {
+    const { data: authData } = await sb.auth.getUser();
+    if (!authData.user) {
+      throw new Error('Liderlik tablosunu görmek için giriş yapmalısınız.');
+    }
+
     let query = sb
       .from('game_scores')
       .select(
@@ -470,10 +479,17 @@ export async function fetchLeaderboard(
 
   const res = await tryApiFetch(`/api/leaderboard?filter=${filter}`, {
     credentials: 'include',
+    headers: buildHeaders(false),
   });
-  if (res && res.ok) {
+  if (res) {
+    if (!res.ok) throw new Error('Liderlik tablosunu görmek için giriş yapmalısınız.');
     const data = (await res.json()) as { entries: LeaderboardEntry[] };
     return data.entries || [];
+  }
+
+  const uid = localStorage.getItem(LS_SESSION_UID_KEY);
+  if (!uid) {
+    throw new Error('Liderlik tablosunu görmek için giriş yapmalısınız.');
   }
 
   const scores = readStaticScores();

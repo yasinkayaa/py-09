@@ -18,6 +18,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!currentUserId) {
+      setEntries([]);
+      setLoading(false);
+      setError('Liderlik tablosunu görmek için giriş yapmalısınız.');
+      return;
+    }
     let active = true;
     setLoading(true);
     setError(null);
@@ -34,7 +40,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     return () => {
       active = false;
     };
-  }, [filter]);
+  }, [filter, currentUserId]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#06090f]/90 p-4">

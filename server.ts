@@ -193,8 +193,13 @@ app.post('/api/scores', async (req: Request, res: Response) => {
   }
 });
 
-// 6. Liderlik Tablosu
+// 6. Liderlik Tablosu (Yalnızca giriş yapmış kullanıcılar için)
 app.get('/api/leaderboard', async (req: Request, res: Response) => {
+  const { session } = extractSessionFromRequest(req);
+  if (!session) {
+    res.status(401).json({ error: 'Liderlik tablosunu görmek için giriş yapmalısınız.' });
+    return;
+  }
   try {
     const filter = req.query['filter'] === 'masters' ? 'masters' : 'all';
     const entries = await getLeaderboard(filter);
